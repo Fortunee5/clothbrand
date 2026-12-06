@@ -19,8 +19,9 @@ import LazyImage from '../components/LazyImage'
 import { gsap, prefersReducedMotion } from '../lib/gsap'
 
 
-const STATUS_OPTIONS = ['Pending', 'Paid', 'Shipped', 'Delivered', 'Cancelled']
+const STATUS_OPTIONS = ['Awaiting payment', 'Pending', 'Paid', 'Shipped', 'Delivered', 'Cancelled']
 const STATUS_COLORS = {
+  'Awaiting payment': 'bg-orange-100 text-orange-700',
   Pending: 'bg-yellow-100 text-yellow-700',
   Paid: 'bg-green-100 text-green-700',
   Shipped: 'bg-blue-100 text-blue-700',
@@ -43,6 +44,7 @@ export default function AdminDashboard() {
   const [viewOrder, setViewOrder] = useState(null) // order id currently shown in the lightbox
   const [productSearch, setProductSearch] = useState('')
   const [orderSearch, setOrderSearch] = useState('')
+  const [showUnpaid, setShowUnpaid] = useState(false)
   const navigate = useNavigate()
   const { toast } = useToast()
   const confirm = useConfirm()
@@ -113,9 +115,10 @@ export default function AdminDashboard() {
     loadProducts()
     loadOrders()
     // Live: new orders / status changes arrive instantly (Supabase Realtime); a slow poll is just a safety net
-    const unsub = subscribeOrders(() => loadOrders(false, true))
-    const t = setInterval(() => { if (document.visibilityState === 'visible') loadOrders(false, true) }, 60000)
-    return () => { unsub(); clearInterval(t) }
+    let debounce
+    const unsub = subscribeOrders(() => { clearTimeout(debounce); debounce = setTimeout(() => loadOrders(false, true), 1500) })
+    const t = setInterval(() => { if (document.visibilityState === 'visible') loadOrders(false, true) }, 300000)
+    return () => { unsub(); clearInterval(t); clearTimeout(debounce) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate])
 
@@ -211,17 +214,29 @@ export default function AdminDashboard() {
     return products.filter(p => p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q))
   }, [products, productSearch])
 
+  // "Awaiting payment" = a card checkout that was started. If the customer really paid but the site never
+  // got the confirmation, it stays here: match it on Paystack (reference shown in the order) and set it to Paid.
+  const { realOrders, unpaidAttempts } = useMemo(() => {
+    const paidRefs = new Set(orders.filter(o => o.status !== 'Awaiting payment' && o.paystackRef).map(o => o.paystackRef))
+    return {
+      realOrders: orders.filter(o => o.status !== 'Awaiting payment'),
+      unpaidAttempts: orders.filter(o => o.status === 'Awaiting payment' && !paidRefs.has(o.paystackRef)),
+    }
+  }, [orders])
+
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase()
-    if (!q) return orders
-    return orders.filter(o =>
+    const base = showUnpaid ? [...unpaidAttempts, ...realOrders].sort((a, b) => Number(b.id) - Number(a.id)) : realOrders
+    if (!q) return base
+    return base.filter(o =>
       `${o.firstName} ${o.lastName}`.toLowerCase().includes(q) ||
       String(o.id).includes(q) ||
-      (o.email || '').toLowerCase().includes(q)
+      (o.email || '').toLowerCase().includes(q) ||
+      (o.paystackRef || '').toLowerCase().includes(q)
     )
-  }, [orders, orderSearch])
+  }, [realOrders, unpaidAttempts, showUnpaid, orderSearch])
 
-  const revenue = orders.reduce((s, o) => s + parseFloat(o.total || 0), 0)
+  const revenue = realOrders.reduce((s, o) => s + parseFloat(o.total || 0), 0)
 
   return (
     <div className="bg-gray-50">
@@ -353,7 +368,7 @@ export default function AdminDashboard() {
               {[
                 { label: 'Total Products', value: products.length },
                 { label: 'Categories', value: [...new Set(products.map(p => p.category))].length },
-                { label: 'Total Orders', value: orders.length },
+                { label: 'Total Orders', value: realOrders.length },
                 { label: 'Revenue', value: `₦${revenue.toLocaleString()}` },
               ].map(stat => (
                 <div key={stat.label} className="bg-white border border-gray-200 rounded p-4">
@@ -476,6 +491,15 @@ export default function AdminDashboard() {
                   {ordersSource === 'cloud' ? <Cloud size={12} /> : <CloudOff size={12} />}
                   {ordersSource === 'cloud' ? 'Cloud synced' : 'Local only'}
                 </span>
+                {unpaidAttempts.length > 0 && (
+                  <button
+                    onClick={() => setShowUnpaid(v => !v)}
+                    className={`rounded-full px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest transition-colors ${showUnpaid ? 'bg-orange-500 text-white' : 'bg-orange-100 text-orange-700 hover:bg-orange-200'}`}
+                    title="Card checkouts that were started but not confirmed. Check Paystack for the reference before ignoring them."
+                  >
+                    {showUnpaid ? 'Hide' : 'Show'} unpaid attempts ({unpaidAttempts.length})
+                  </button>
+                )}
                 <button
                   onClick={() => loadOrders(true)}
                   disabled={ordersLoading}

@@ -89,7 +89,7 @@ export async function loadFullProduct() {}
 function startRealtime() {
   if (!supabase) return
   let t
-  const kick = () => { clearTimeout(t); t = setTimeout(refresh, 150) }
+  const kick = () => { clearTimeout(t); t = setTimeout(refresh, 1500) }
   supabase.channel('storefront-live')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, kick)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'delivery' }, kick)
@@ -105,7 +105,12 @@ idbGet('snapshot_sb').then((snap) => {
 startRealtime()
 
 if (typeof document !== 'undefined') {
-  setInterval(() => { if (document.visibilityState === 'visible') refresh() }, 60000) // safety net
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh() })
+  // Realtime already pushes changes, so no 60s polling (it was the main source of Supabase egress).
+  // Only re-check when the tab comes back after being hidden for 5+ minutes.
+  let hiddenAt = 0
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') hiddenAt = Date.now()
+    else if (hiddenAt && Date.now() - hiddenAt > 300000) { hiddenAt = 0; refresh() }
+  })
   window.addEventListener('online', refresh)
 }

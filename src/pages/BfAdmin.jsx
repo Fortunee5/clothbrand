@@ -11,7 +11,7 @@ import { useConfirm } from '../context/ConfirmContext'
 // Same admin credentials as the main admin (Supabase Auth). Nothing new to remember.
 const ADMIN_USERNAME = 'DsuperaDmin'
 const ADMIN_EMAIL = 'bluicy8@gmail.com'
-const STATUSES = ['Pending', 'Paid', 'Shipped', 'Delivered', 'Cancelled']
+const STATUSES = ['Awaiting payment', 'Pending', 'Paid', 'Shipped', 'Delivered', 'Cancelled']
 const naira = (n) => `₦${Number(n || 0).toLocaleString()}`
 const BLANK = { name: '', description: '', category: '', previousPrice: '', price: '', sizes: '', colors: '', inStock: true, images: [] }
 const inputCls = 'w-full bg-black border border-white/20 px-3 py-2.5 text-sm text-white placeholder-white/30 focus:border-[#FF3B1D] outline-none'
@@ -128,7 +128,7 @@ export default function BfAdmin() {
     const live = orders.filter((o) => o.status !== 'Cancelled')
     return [
       ['Orders', orders.length], ['Pending', orders.filter((o) => (o.status || 'Pending') === 'Pending').length],
-      ['Revenue', naira(live.filter((o) => o.status !== 'Pending').reduce((s, o) => s + Number(o.total || 0), 0))], ['Live deals', products.length],
+      ['Revenue', naira(live.filter((o) => o.status !== 'Pending' && o.status !== 'Awaiting payment').reduce((s, o) => s + Number(o.total || 0), 0))], ['Live deals', products.length],
     ]
   }, [orders, products])
 

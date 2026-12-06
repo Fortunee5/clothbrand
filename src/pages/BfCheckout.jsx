@@ -177,6 +177,11 @@ export default function Checkout() {
     }
     setLoading(true)
 
+    // Record the order BEFORE the payment window opens, so a customer who pays and then loses
+    // signal / closes the tab still leaves a trace in the admin ("Awaiting payment", same Paystack ref).
+    const payRef = `TSYH-BF-${Date.now()}`
+    saveOrder(buildOrder({ id: Date.now(), status: 'Awaiting payment', paystackRef: payRef })).catch(() => {})
+
     // Safety net: if no Paystack window ever appears, stop the endless "Processing…"
     let opened = false
     const watchdog = setTimeout(() => {
@@ -203,7 +208,7 @@ export default function Checkout() {
         email: formData.email.trim(),
         amount: amountKobo, // kobo
         currency: 'NGN',
-        ref: `TSYH-BF-${Date.now()}`,
+        ref: payRef,
         metadata: {
           custom_fields: [
             { display_name: 'Customer Name', variable_name: 'customer_name', value: `${formData.firstName} ${formData.lastName}` },

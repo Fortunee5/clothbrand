@@ -54,7 +54,7 @@ export function refreshBfProducts() {
 }
 
 // Public page: NO realtime connection (Supabase caps those, and a sale = thousands of shoppers).
-// Instead: instant paint from cache, one fetch, then a light refresh every 60s while the tab is visible.
+// Instead: instant paint from cache, one fetch, then a light refresh every 5 min while the tab is visible.
 let started = false
 export function startBfProducts() {
   if (started) return
@@ -62,8 +62,7 @@ export function startBfProducts() {
   const cached = readCache()
   if (cached?.length) set({ products: cached, ready: true })
   refreshBfProducts()
-  setInterval(() => { if (document.visibilityState === 'visible') refreshBfProducts() }, 60000)
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshBfProducts() })
+  setInterval(() => { if (document.visibilityState === 'visible') refreshBfProducts() }, 300000) // 5 min (was 60s)
 }
 
 async function uploadImages(id, images) {
@@ -114,7 +113,9 @@ export async function fetchBfOrders() {
   const orders = data.filter((r) => r.data?.source === BF_TAG)
     .map((r) => ({ ...r.data, id: r.id, status: r.status }))
     .sort((a, b) => Number(b.id) - Number(a.id))
-  return { orders }
+  // hide "Awaiting payment" attempts that were later confirmed (same Paystack ref); keep unconfirmed ones so they can be checked
+  const paidRefs = new Set(orders.filter((o) => o.status !== 'Awaiting payment' && o.paystackRef).map((o) => o.paystackRef))
+  return { orders: orders.filter((o) => o.status !== 'Awaiting payment' || !paidRefs.has(o.paystackRef)) }
 }
 
 export function subscribeBfOrders(cb) {
